@@ -1,3 +1,4 @@
+
 import { SlashCommandBuilder, PermissionFlagsBits, PermissionsBitField, ChannelType, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logEvent } from '../../utils/moderation.js';
@@ -6,10 +7,17 @@ import { sanitizeMarkdown } from '../../utils/validation.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+
+// Only these users can use the DM command
+const OWNER_IDS = [
+    "1410423195831500901",
+    "1546128662116573214"
+];
+
 export default {
     data: new SlashCommandBuilder()
         .setName("dm")
-        .setDescription("Send a direct message to a user (Staff only)")
+        .setDescription("Send a direct message to a user (Bot Owners only)")
         .addUserOption(option =>
             option
                 .setName("user")
@@ -28,12 +36,23 @@ export default {
                 .setDescription("Send the message anonymously (default: false)")
                 .setRequired(false)
         )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
         .setDMPermission(false),
+
     category: "moderation",
 
     async execute(interaction, config, client) {
+
+        // Owner-only permission check
+        if (!OWNER_IDS.includes(interaction.user.id)) {
+            return interaction.reply({
+                content: "Only bot owners can use this command.",
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
         const deferSuccess = await InteractionHelper.safeDefer(interaction);
+
         if (!deferSuccess) {
             logger.warn(`DM interaction defer failed`, {
                 userId: interaction.user.id,
@@ -43,24 +62,29 @@ export default {
             return;
         }
 
-    const targetUser = interaction.options.getUser("user");
+        const targetUser = interaction.options.getUser("user");
         const message = interaction.options.getString("message");
         const anonymous = interaction.options.getBoolean("anonymous") || false;
 
         try {
-            
             if (message.length > 2000) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Messages must be under 2000 characters.' });
+                return await replyUserError(interaction, {
+                    type: ErrorTypes.UNKNOWN,
+                    message: 'Messages must be under 2000 characters.'
+                });
             }
 
             if (targetUser.bot) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'You cannot send DMs to bot accounts.' });
+                return await replyUserError(interaction, {
+                    type: ErrorTypes.UNKNOWN,
+                    message: 'You cannot send DMs to bot accounts.'
+                });
             }
 
             const sanitized = sanitizeMarkdown(message);
 
             const dmChannel = await targetUser.createDM();
-            
+
             await dmChannel.send({
                 embeds: [
                     successEmbed(
@@ -94,17 +118,24 @@ export default {
                     successEmbed(
                         "DM Sent",
                         `Successfully sent a message to ${targetUser.tag}`
-                    ),
-                ],
+                    )
+                ]
             });
+
         } catch (error) {
             logger.error('DM command error:', error);
-            
-if (error.code === 50007) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Could not send a DM to ${targetUser.tag}. They may have DMs disabled.` });
+
+            if (error.code === 50007) {
+                return await replyUserError(interaction, {
+                    type: ErrorTypes.UNKNOWN,
+                    message: `Could not send a DM to ${targetUser.tag}. They may have DMs disabled.`
+                });
             }
-            
-            return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Failed to send DM: ${error.message}` });
+
+            return await replyUserError(interaction, {
+                type: ErrorTypes.UNKNOWN,
+                message: `Failed to send DM: ${error.message}`
+            });
         }
     }
 };
